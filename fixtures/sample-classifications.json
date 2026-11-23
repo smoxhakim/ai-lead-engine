@@ -1,0 +1,25 @@
+{
+  "_note": "HAND-WRITTEN sample classifications for fixture posts. NOT AI output. Used only by `npm run sample:load -- --fixture-classifier` so the dashboard can be exercised without an OpenAI key.",
+  "results": {
+    "sample://craigslist/gbs/hss/d/somerville-need-old-couch-and-mattress/0000000101.html": {
+      "is_lead": true, "confidence": 0.93, "poster_role": "seeking_service", "intent_category": "furniture_removal",
+      "property_type": "residential", "location_text": "Somerville", "service_summary": "Haul away a sectional couch and queen mattress from a 2nd floor apartment"
+    },
+    "sample://craigslist/gbs/hss/d/quincy-garage-cleanout/0000000102.html": {
+      "is_lead": true, "confidence": 0.9, "poster_role": "seeking_service", "intent_category": "cleanout",
+      "property_type": "residential", "location_text": "Quincy", "service_summary": "Garage cleanout: tools, shelving, paint cans, lawn mower"
+    },
+    "sample://craigslist/gbs/hss/d/cambridge-need-couch-hauled-away/0000000201.html": {
+      "is_lead": true, "confidence": 0.88, "poster_role": "seeking_service", "intent_category": "furniture_removal",
+      "property_type": "residential", "location_text": "Cambridge", "service_summary": "Remove an old pull-out couch before the 30th"
+    },
+    "sample://reddit/r/sampletown/comments/sample01/anyone_know_someone_who_can_haul_away_an_old/": {
+      "is_lead": true, "confidence": 0.85, "poster_role": "seeking_service", "intent_category": "hauling",
+      "property_type": "residential", "location_text": "Dorchester", "service_summary": "Haul away an upright piano and a dead fridge from a rental"
+    },
+    "sample://reddit/r/sampletown/comments/sample02/office_move_need_20_old_desks_and_cubicle/": {
+      "is_lead": true, "confidence": 0.9, "poster_role": "seeking_service", "intent_category": "furniture_removal",
+      "property_type": "commercial", "location_text": "Woburn", "service_summary": "Remove 20 desks and cubicle panels during an office move"
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "ai-lead-engine",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "NEXTAUTH_URL=http://localhost:3100 npx next start -p 3100"],
+      "port": 3100
+    }
+  ]
+}

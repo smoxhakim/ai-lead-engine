@@ -1,0 +1,109 @@
+{
+  "_fixture_note": "HAND-WRITTEN TEST FIXTURE shaped like a Reddit Data API search Listing. Not collected from Reddit. Fake ids and usernames.",
+  "kind": "Listing",
+  "data": {
+    "after": null,
+    "children": [
+      {
+        "kind": "t3",
+        "data": {
+          "id": "sample01",
+          "name": "t3_sample01",
+          "title": "Anyone know someone who can haul away an old piano and a fridge?",
+          "selftext": "Clearing out a rental in Dorchester before new tenants move in Dec 1. Old upright piano (ground floor) and a dead fridge. Who do people use?",
+          "author": "sample_user_1",
+          "created_utc": 1795350000,
+          "permalink": "/r/sampletown/comments/sample01/anyone_know_someone_who_can_haul_away_an_old/",
+          "subreddit": "sampletown",
+          "over_18": false,
+          "stickied": false,
+          "removed_by_category": null
+        }
+      },
+      {
+        "kind": "t3",
+        "data": {
+          "id": "sample02",
+          "name": "t3_sample02",
+          "title": "Office move - need 20 old desks and cubicle panels gone",
+          "selftext": "Our small office in Woburn is relocating. We need the old furniture removed by the end of the month. Recommendations for a commercial junk removal company?",
+          "author": "sample_user_2",
+          "created_utc": 1795360000,
+          "permalink": "/r/sampletown/comments/sample02/office_move_need_20_old_desks_and_cubicle/",
+          "subreddit": "sampletown"
+        }
+      },
+      {
+        "kind": "t3",
+        "data": {
+          "id": "sample03",
+          "name": "t3_sample03",
+          "title": "Best pizza near the common?",
+          "selftext": "Visiting next week, where should I eat?",
+          "author": "sample_user_3",
+          "created_utc": 1795370000,
+          "permalink": "/r/sampletown/comments/sample03/best_pizza_near_the_common/",
+          "subreddit": "sampletown"
+        }
+      },
+      {
+        "kind": "t3",
+        "data": {
+          "id": "sample04",
+          "name": "t3_sample04",
+          "title": "Removed post",
+          "selftext": "[removed]",
+          "author": "sample_user_4",
+          "created_utc": 1795380000,
+          "permalink": "/r/sampletown/comments/sample04/removed_post/",
+          "subreddit": "sampletown",
+          "removed_by_category": "moderator"
+        }
+      },
+      {
+        "kind": "t3",
+        "data": {
+          "id": "sample05",
+          "name": "t3_sample05",
+          "title": "Deleted account post",
+          "selftext": "Need a couch removed",
+          "author": "[deleted]",
+          "created_utc": 1795390000,
+          "permalink": "/r/sampletown/comments/sample05/deleted_account_post/",
+          "subreddit": "sampletown"
+        }
+      },
+      {
+        "kind": "t3",
+        "data": {
+          "id": "sample06",
+          "name": "t3_sample06",
+          "title": "Weekly megathread",
+          "selftext": "Pinned community thread.",
+          "author": "sample_mod",
+          "created_utc": 1795300000,
+          "permalink": "/r/sampletown/comments/sample06/weekly_megathread/",
+          "subreddit": "sampletown",
+          "stickied": true
+        }
+      },
+      {
+        "kind": "t1",
+        "data": { "id": "comment01", "body": "Comments are not posts and must be skipped" }
+      },
+      {
+        "kind": "t3",
+        "data": {
+          "id": "sample07",
+          "name": "t3_sample07",
+          "title": "Malformed permalink must be skipped",
+          "selftext": "",
+          "author": "sample_user_7",
+          "created_utc": 1795395000,
+          "permalink": "https://evil.example.com/x",
+          "subreddit": "sampletown"
+        }
+      }
+    ]
+  }
+}

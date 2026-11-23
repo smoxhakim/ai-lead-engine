@@ -1,0 +1,350 @@
+// Prisma schema — AI Lead Engine
+// Source of truth for field rationale: ARCHITECTURE.md > Data model.
+//
+// Conventions:
+// - Every tenant-scoped table carries `orgId` from Phase 1 (single default org until Phase 6).
+//   Application code must access tenant tables through `forOrg(orgId)` in src/lib/tenant.ts.
+// - Columns are camelCase in Prisma and snake_case in Postgres (@map) to match the docs.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ─── Enums ──────────────────────────────────────────────────────────────────
+
+enum PlanTier {
+  internal
+  starter
+  pro
+  agency
+}
+
+enum UserRole {
+  owner
+  admin
+  member
+}
+
+enum ServiceAreaShape {
+  radius
+  zip_list
+  polygon
+}
+
+enum SourceType {
+  craigslist
+  reddit
+  facebook_group
+  nextdoor
+  gbusiness_directory
+  forum
+}
+
+enum SourceHealth {
+  ok
+  degraded
+  broken
+}
+
+/// Docs list success|partial|failed. Implementation additions:
+/// - `running`: in-flight runs are distinguishable from finished ones
+/// - `skipped`: the run was refused before any network access (source disabled,
+///   live access not approved, sample-data source, unsupported type)
+enum ScraperRunStatus {
+  running
+  success
+  partial
+  failed
+  skipped
+}
+
+enum IntentCategory {
+  hauling
+  cleanout
+  furniture_removal
+  construction_debris
+  estate_sale
+  moving
+  other
+}
+
+enum PropertyType {
+  residential
+  commercial
+  unknown
+}
+
+enum DuplicateMatchMethod {
+  exact_url
+  near_text
+  fuzzy_cross_source
+}
+
+enum DigestType {
+  daily
+  weekly
+}
+
+enum LeadStatus {
+  new
+  reviewed
+  contacted
+  quoted
+  scheduled
+  won
+  lost
+  not_relevant
+  out_of_area
+}
+
+// ─── Organization & users ───────────────────────────────────────────────────
+
+model Organization {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  planTier  PlanTier @default(internal) @map("plan_tier")
+  branding  Json?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  users             User[]
+  serviceAreas      ServiceArea[]
+  categoryTemplates ServiceCategoryTemplate[]
+  sources           SourceConfig[]
+  scraperRuns       ScraperRun[]
+  rawItems          RawDiscoveryItem[]
+  leads             Lead[]
+  DuplicateGroup    DuplicateGroup[]
+  DigestEmail       DigestEmail[]
+
+  @@map("organization")
+}
+
+model User {
+  id                String   @id @default(uuid()) @db.Uuid
+  orgId             String   @map("org_id") @db.Uuid
+  email             String   @unique
+  name              String?
+  phone             String?
+  role              UserRole @default(member)
+  notificationPrefs Json     @default("{}") @map("notification_prefs")
+  /// Auth.js credentials provider (bcrypt). Null = magic-link-only account.
+  passwordHash      String?  @map("password_hash")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization  Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  assignedLeads Lead[]       @relation("LeadAssignee")
+
+  @@index([orgId])
+  @@map("user")
+}
+
+/// Auth.js email magic-link tokens (token is stored hashed by Auth.js).
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime @db.Timestamptz(3)
+
+  @@unique([identifier, token])
+  @@map("verification_token")
+}
+
+// ─── Configuration ──────────────────────────────────────────────────────────
+
+model ServiceArea {
+  id             String           @id @default(uuid()) @db.Uuid
+  orgId          String           @map("org_id") @db.Uuid
+  name           String
+  shapeType      ServiceAreaShape @map("shape_type")
+  centerLat      Float?           @map("center_lat")
+  centerLng      Float?           @map("center_lng")
+  radiusMiles    Float?           @map("radius_miles")
+  zipCodes       String[]         @map("zip_codes")
+  polygonGeojson Json?            @map("polygon_geojson")
+  active         Boolean          @default(true)
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  leads        Lead[]
+
+  @@index([orgId])
+  @@map("service_area")
+}
+
+/// Keyword sets for the cheap pre-filter. orgId NULL = global default template.
+/// Not covered by forOrg() (global rows are shared); read via findCategoryKeywords().
+model ServiceCategoryTemplate {
+  id       String   @id @default(uuid()) @db.Uuid
+  orgId    String?  @map("org_id") @db.Uuid
+  name     String
+  keywords String[]
+  active   Boolean  @default(true)
+
+  organization Organization? @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, name])
+  @@map("service_category_template")
+}
+
+model SourceConfig {
+  id                      String       @id @default(uuid()) @db.Uuid
+  orgId                   String       @map("org_id") @db.Uuid
+  type                    SourceType
+  name                    String
+  /// Type-specific settings, validated by Zod per source type (src/lib/sources/config.ts).
+  config                  Json
+  pollingFrequencyMinutes Int          @default(1440) @map("polling_frequency_minutes")
+  enabled                 Boolean      @default(true)
+  healthStatus            SourceHealth @default(ok) @map("health_status")
+  lastRunAt               DateTime?    @map("last_run_at") @db.Timestamptz(3)
+  createdAt               DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization       @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  runs         ScraperRun[]
+  rawItems     RawDiscoveryItem[]
+  leads        Lead[]
+
+  @@index([orgId])
+  @@map("source_config")
+}
+
+// ─── Discovery & leads ──────────────────────────────────────────────────────
+
+model ScraperRun {
+  id           String           @id @default(uuid()) @db.Uuid
+  orgId        String           @map("org_id") @db.Uuid
+  sourceId     String           @map("source_id") @db.Uuid
+  startedAt    DateTime         @default(now()) @map("started_at") @db.Timestamptz(3)
+  finishedAt   DateTime?        @map("finished_at") @db.Timestamptz(3)
+  status       ScraperRunStatus @default(running)
+  itemsFound   Int              @default(0) @map("items_found")
+  itemsNew     Int              @default(0) @map("items_new")
+  errorMessage String?          @map("error_message")
+
+  organization Organization       @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  source       SourceConfig       @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  rawItems     RawDiscoveryItem[]
+
+  @@index([orgId, startedAt])
+  @@index([sourceId, startedAt])
+  @@map("scraper_run")
+}
+
+model RawDiscoveryItem {
+  id                  String    @id @default(uuid()) @db.Uuid
+  orgId               String    @map("org_id") @db.Uuid
+  sourceId            String    @map("source_id") @db.Uuid
+  runId               String    @map("run_id") @db.Uuid
+  /// Canonical post URL (or platform post id) — unique per source for exact-dup detection.
+  externalId          String    @map("external_id")
+  rawText             String    @map("raw_text")
+  author              String?
+  postedAt            DateTime? @map("posted_at") @db.Timestamptz(3)
+  discoveredAt        DateTime  @default(now()) @map("discovered_at") @db.Timestamptz(3)
+  evidenceSnapshotUrl String?   @map("evidence_snapshot_url")
+  processed           Boolean   @default(false)
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  source       SourceConfig @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  run          ScraperRun   @relation(fields: [runId], references: [id], onDelete: Cascade)
+  lead         Lead?
+
+  @@unique([sourceId, externalId])
+  @@index([orgId, processed])
+  @@map("raw_discovery_item")
+}
+
+/// Global (not org-scoped) cache keyed by normalized text hash — public post text only.
+model ClassificationCache {
+  id           String   @id @default(uuid()) @db.Uuid
+  contentHash  String   @unique @map("content_hash")
+  modelVersion String   @map("model_version")
+  result       Json
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("classification_cache")
+}
+
+model Lead {
+  id                  String         @id @default(uuid()) @db.Uuid
+  orgId               String         @map("org_id") @db.Uuid
+  rawItemId           String?        @unique @map("raw_item_id") @db.Uuid
+  sourceId            String         @map("source_id") @db.Uuid
+  sourceUrl           String         @map("source_url")
+  rawTextSnippet      String         @map("raw_text_snippet")
+  evidenceSnapshotUrl String?        @map("evidence_snapshot_url")
+  discoveredAt        DateTime       @default(now()) @map("discovered_at") @db.Timestamptz(3)
+  postedAt            DateTime?      @map("posted_at") @db.Timestamptz(3)
+  aiConfidenceScore   Float          @default(0) @map("ai_confidence_score")
+  intentCategory      IntentCategory @default(other) @map("intent_category")
+  propertyType        PropertyType   @default(unknown) @map("property_type")
+  locationText        String?        @map("location_text")
+  latitude            Float?
+  longitude           Float?
+  resolvedCity        String?        @map("resolved_city")
+  resolvedZip         String?        @map("resolved_zip")
+  serviceAreaId       String?        @map("service_area_id") @db.Uuid
+  /// Only true once a location is resolved and matched to a ServiceArea (Phase 2).
+  inServiceArea       Boolean        @default(false) @map("in_service_area")
+  leadScore           Float          @default(0) @map("lead_score")
+  status              LeadStatus     @default(new)
+  assignedTo          String?        @map("assigned_to") @db.Uuid
+  /// Set only on non-canonical members of a duplicate group (canonical leads keep NULL).
+  dedupeGroupId       String?        @map("dedupe_group_id") @db.Uuid
+  /// 64-bit SimHash of the normalized post text, for near-duplicate detection.
+  textFingerprint     BigInt?        @map("text_fingerprint")
+  createdAt           DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  rawItem      RawDiscoveryItem? @relation(fields: [rawItemId], references: [id], onDelete: SetNull)
+  source       SourceConfig      @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  serviceArea  ServiceArea?      @relation(fields: [serviceAreaId], references: [id], onDelete: SetNull)
+  assignee     User?             @relation("LeadAssignee", fields: [assignedTo], references: [id], onDelete: SetNull)
+  dedupeGroup  DuplicateGroup?   @relation("DuplicateMembers", fields: [dedupeGroupId], references: [id], onDelete: SetNull)
+  canonicalOf  DuplicateGroup?   @relation("CanonicalLead")
+
+  /// Exact-duplicate guard: one lead per source URL per org.
+  @@unique([orgId, sourceUrl])
+  @@index([orgId, status, discoveredAt])
+  @@index([orgId, intentCategory])
+  @@index([orgId, discoveredAt])
+  @@map("lead")
+}
+
+model DuplicateGroup {
+  id              String               @id @default(uuid()) @db.Uuid
+  orgId           String               @map("org_id") @db.Uuid
+  canonicalLeadId String               @unique @map("canonical_lead_id") @db.Uuid
+  matchMethod     DuplicateMatchMethod @map("match_method")
+  createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization  Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  canonicalLead Lead         @relation("CanonicalLead", fields: [canonicalLeadId], references: [id], onDelete: Cascade)
+  members       Lead[]       @relation("DuplicateMembers")
+
+  @@index([orgId])
+  @@map("duplicate_group")
+}
+
+// ─── Alerts & reporting ─────────────────────────────────────────────────────
+
+model DigestEmail {
+  id        String     @id @default(uuid()) @db.Uuid
+  orgId     String     @map("org_id") @db.Uuid
+  type      DigestType
+  recipient String
+  leadIds   String[]   @map("lead_ids") @db.Uuid
+  sentAt    DateTime   @map("sent_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, recipient, sentAt])
+  @@map("digest_email")
+}

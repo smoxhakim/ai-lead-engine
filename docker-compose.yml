@@ -1,0 +1,22 @@
+# Local development database only. Production uses Neon Postgres (see ARCHITECTURE.md).
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: ai-lead-engine-db
+    environment:
+      POSTGRES_USER: ale
+      POSTGRES_PASSWORD: ale_local_dev
+      POSTGRES_DB: ai_lead_engine
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - ai-lead-engine-pg:/var/lib/postgresql/data
+      - ./docker/init-test-db.sql:/docker-entrypoint-initdb.d/init-test-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ale -d ai_lead_engine"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  ai-lead-engine-pg:
