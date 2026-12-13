@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/lib/db";
 import { sendDailyDigestForOrg, sendDailyDigests, type EmailSender } from "@/lib/digest/send";
 import { ConfigError } from "@/lib/env";
@@ -8,6 +8,9 @@ import { session } from "../helpers/sessionMock";
 vi.mock("@/lib/auth/session", () => import("../helpers/sessionMock"));
 const { POST: sendNow } = await import("@/app/api/digests/send-now/route");
 
+// Every test in this file runs on a fixed clock pinned to NOW (see beforeEach), so
+// code that reads the real time — e.g. the send-now route, which passes no `now` —
+// sees the same moment as the seeded lead dates, whatever day the suite runs.
 const NOW = new Date("2026-11-23T12:00:00Z");
 const hoursAgo = (h: number) => new Date(NOW.getTime() - h * 3600_000);
 
@@ -39,8 +42,19 @@ describe("daily digest (sample data, stubbed email sender)", () => {
     await resetDatabase();
     session.orgId = null;
     session.role = "owner";
+    // Fake only Date: timers stay real so Prisma/pg I/O is unaffected.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
   });
   afterAll(() => db.$disconnect());
+
+  it("runs on the fixed clock, so the result does not depend on the real date", () => {
+    expect(new Date()).toEqual(NOW);
+    expect(Date.now()).toBe(NOW.getTime());
+  });
 
   it("emails each opted-in member the org's new canonical leads and records it", async () => {
     const s = await seed();
