@@ -13,7 +13,7 @@
 - **Auth:** Auth.js (NextAuth) with email/magic-link + credentials, **organization-scoped from day one** (even with a single default org in Phases 1–5) so Phase 6 multi-tenancy doesn't require a data-model rewrite.
 - **Email:** Resend (digests, weekly reports, transactional).
 - **SMS:** Twilio (Phase 4 alerts).
-- **Chat alerts:** Slack Incoming Webhooks.
+- **Chat alerts:** Telegram Bot API (official HTTPS API; approved 2026-12-13 — one message per new lead from Phase 1) and Slack Incoming Webhooks (Phase 4).
 - **Billing:** Stripe (Phase 6 only).
 - **Hosting:** Vercel (Next.js app), Trigger.dev Cloud (jobs), Neon (DB), Upstash (Redis), Cloudflare R2 (storage). All managed/serverless — no servers for a solo dev to patch.
 - **Validation:** Zod for all API input/output schemas, shared between client and server.
@@ -49,8 +49,8 @@ All tenant-scoped tables carry `org_id` from Phase 1 onward (single default org 
 - **LeadTag**: `lead_id (fk)`, `tag_id (fk)` — composite pk
 
 ### Alerts & reporting (Phase 4-5)
-- **AlertRule**: `id (uuid, pk)`, `org_id (fk)`, `name (text)`, `condition (jsonb)` — e.g. `{min_score: 80, in_area: true}`, `channel (enum: slack|sms|email)`, `active (bool)`, `created_at`
-- **Notification**: `id (uuid, pk)`, `org_id (fk)`, `lead_id (fk)`, `rule_id (fk AlertRule, nullable)`, `channel (enum)`, `status (enum: sent|failed)`, `sent_at (timestamptz)`, `error_message (text, nullable)`
+- **AlertRule**: `id (uuid, pk)`, `org_id (fk)`, `name (text)`, `condition (jsonb)` — e.g. `{min_score: 80, in_area: true}`, `channel (enum: slack|sms|email|telegram)`, `active (bool)`, `created_at`
+- **Notification**: `id (uuid, pk)`, `org_id (fk)`, `lead_id (fk)`, `rule_id (fk AlertRule, nullable)`, `channel (enum: slack|sms|email|telegram)`, `status (enum: pending|sent|failed)`, `attempts (int)`, `external_message_id (text, nullable)` — e.g. Telegram message id, `sent_at (timestamptz, nullable)`, `error_message (text, nullable)`, `created_at`, `updated_at`; unique on `(lead_id, channel)` so a lead is announced at most once per channel. Built early (with the Telegram alert, approved 2026-12-13) without `rule_id`, which arrives with `AlertRule` in Phase 4. `pending` marks a send in progress so concurrent or retried attempts never double-send.
 - **DigestEmail**: `id (uuid, pk)`, `org_id (fk)`, `type (enum: daily|weekly)`, `recipient (text)`, `lead_ids (uuid[])`, `sent_at (timestamptz)`
 - **ScoringWeight**: `id (uuid, pk)`, `org_id (fk)`, `factor_name (text)` — e.g. `intent_strength`, `recency`, `in_area`, `property_type_match`, `weight (numeric)`, `updated_at` — feedback-loop tunable weights per Phase 5
 
@@ -74,12 +74,13 @@ All tenant-scoped tables carry `org_id` from Phase 1 onward (single default org 
    - `geocodeLead(leadId)` — resolves `location_text` to lat/lng + service-area match.
    - `scoreLead(leadId)` — rule-based + AI-confidence composite score, uses `ScoringWeight`.
    - `dedupeLead(leadId)` — exact URL check, near-text hash check, cross-source fuzzy match (embeddings or trigram similarity on title+location).
-   - `dispatchAlerts(leadId)` — evaluates `AlertRule`s, sends Slack/SMS/email.
+   - `notifyLeadTelegram(leadId)` — (approved 2026-12-13, built with Phase 1) sends one Telegram message for each new canonical lead that passed the AI filter; queued by `classifyRawItem` after the lead is created, retried on its own, never blocks or fails the discovery/classification run; skips leads already notified (`Notification` row).
+   - `dispatchAlerts(leadId)` — evaluates `AlertRule`s, sends Slack/SMS/email/Telegram (Phase 4).
    - `sendDailyDigest()`, `sendWeeklyReport()` — scheduled cron tasks.
    - `checkSourceHealth()` — scheduled; flags `SourceConfig.health_status` and alerts admin on repeated zero/error results.
    - `recomputeScoringWeights()` — Phase 5 feedback loop, periodic batch job using won/lost outcomes.
 3. **Evidence capture** — snapshot (rendered HTML or screenshot) taken at scrape time, uploaded to R2, URL stored on `RawDiscoveryItem`/`Lead`.
-4. **Notification dispatcher** — thin abstraction over Slack webhook / Twilio / Resend, called by `dispatchAlerts`.
+4. **Notification dispatcher** — thin abstraction over Telegram Bot API / Slack webhook / Twilio / Resend, called by `notifyLeadTelegram` (Phase 1) and `dispatchAlerts` (Phase 4).
 5. **Analytics layer** — materialized SQL views (or scheduled aggregation job writing to summary tables) for funnel/source-ROI/team-performance reporting, avoiding expensive on-the-fly aggregation on the main tables.
 6. **Admin console** (Phase 6) — tenant management, cross-tenant scraper health, usage/cost dashboard; gated by a `platform_admin` flag outside the normal org-role model.
 
@@ -121,7 +122,7 @@ All routes under `/api`. Unless noted, requests require an authenticated session
 ### Alerts & notifications
 - `GET /api/alert-rules` / `POST /api/alert-rules` / `PATCH /api/alert-rules/:id` / `DELETE /api/alert-rules/:id` — Auth: admin.
 - `GET /api/notifications` — recent sent notifications (debugging/audit). Auth: admin.
-- `POST /api/notifications/test` — send a test Slack/SMS/email to verify config. Auth: admin.
+- `POST /api/notifications/test` — send a test Slack/SMS/email/Telegram message to verify config. Auth: admin. (Phase 1 ships a local `npm run telegram:test` script instead.)
 
 ### Digests & reports
 - `GET /api/digests` — list sent digest emails + contents. Auth: member.
@@ -157,6 +158,7 @@ All routes under `/api`. Unless noted, requests require an authenticated session
 - **Google/Mapbox Geocoding** — location text → lat/lng/city/zip.
 - **Resend** — daily digest, weekly report, transactional emails (invites, alerts).
 - **Twilio** — SMS alerts (Phase 4).
+- **Telegram Bot API** — per-lead alerts to one configured chat (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`; approved 2026-12-13). Plain HTTPS `sendMessage` calls; the bot token is a secret and is never logged.
 - **Slack Incoming Webhook** — alert channel per org (Phase 4).
 - **Cloudflare R2** — evidence snapshot storage, signed URLs for dashboard display.
 - **Upstash Redis** — classification cache keying, per-source scrape rate limiting, short-lived locks to prevent duplicate concurrent runs.
@@ -170,7 +172,7 @@ All routes under `/api`. Unless noted, requests require an authenticated session
 - All mutating routes validate input with Zod schemas; reject on parse failure before touching the DB.
 - Row-level tenant isolation enforced at the query layer (every Prisma query scoped by `org_id` via a shared repository helper, not left to each call site) — becomes load-bearing at Phase 6 but costs nothing to do from Phase 1.
 - Internal task/webhook routes protected by a shared secret header (Trigger.dev → Next.js callbacks) or signature verification (Stripe).
-- Secrets (API keys, Twilio/Stripe/OpenAI keys, DB URL) in Vercel/Trigger.dev environment variables, never in code or client bundles.
+- Secrets (API keys, Telegram bot token, Twilio/Stripe/OpenAI keys, DB URL) in Vercel/Trigger.dev environment variables, never in code, logs or client bundles.
 - PII handling: leads contain names/approximate locations scraped from public posts. Treat as sensitive — no public API exposure, evidence snapshots and raw text are org-scoped only, add a data-retention/delete path (lead + raw item + snapshot) for compliance before Phase 6 external customers.
 - Rate limiting on public-facing routes (invite accept, auth) via Upstash to prevent abuse.
 - Audit trail: `LeadActivity` plus Trigger.dev run logs give enough history to debug both human actions and automated pipeline behavior.
@@ -199,8 +201,9 @@ All routes under `/api`. Unless noted, requests require an authenticated session
 6. Dashboard list view: filter by status/category, status update action. — 3 days
 7. Manual "run discovery now" button (enqueues Trigger.dev tasks) + daily cron schedule. — 1 day
 8. Daily email digest (Resend) of new leads. — 1 day
+9. Telegram alert per new lead (Telegram Bot API) with summary, AI confidence score, source and post link; `Notification` table to skip already-notified leads. — 1 day *(approved scope addition, 2026-12-13)*
 
-**Milestone:** solo dev can click "run discovery," see classified leads in a list, and get a daily email. ~2–2.5 weeks total.
+**Milestone:** solo dev can click "run discovery," see classified leads in a list, get a Telegram message per new lead, and get a daily email. ~2–2.5 weeks total.
 
 ### Phase 2: Multi-Source Expansion & Geographic Matching
 1. Facebook Groups + Nextdoor scrapers (Playwright-based), one local marketplace/forum scraper, each as isolated `SourceConfig` entries. — 5–6 days
@@ -226,7 +229,7 @@ All routes under `/api`. Unless noted, requests require an authenticated session
 
 ### Phase 4: Automated Discovery & Notifications
 1. Move all sources to fully scheduled, independently configurable cron frequency. — 1–2 days
-2. Alert rule engine + Slack/SMS/email dispatch task. — 3 days
+2. Alert rule engine + Slack/SMS/email/Telegram dispatch task (Telegram per-lead alerts already exist from Phase 1). — 3 days
 3. Alert rule configuration UI (threshold + channel rules). — 2 days
 4. Auto-assignment (round robin / territory-based) on lead creation. — 2 days
 5. Source health monitor task + admin alert on repeated failure/zero-yield. — 2 days
