@@ -87,6 +87,29 @@ export function getRedditEnv() {
   });
 }
 
+/**
+ * Telegram Bot API token from @BotFather: `<bot id>:<secret>`. A secret — never log it.
+ * Validation errors name the variable only, never its value.
+ */
+const telegramBotToken = z.string().trim().regex(/^\d{5,}:[A-Za-z0-9_-]{30,}$/, "a BotFather token <id>:<secret>");
+/** A numeric chat id (groups are negative, e.g. -100…) or a public @channelusername. */
+const telegramChatId = z.string().trim().regex(/^(-?\d{1,20}|@[A-Za-z][A-Za-z0-9_]{4,31})$/, "a numeric chat id or @channel");
+
+/** Bot token alone (enough for `npm run telegram:chats`, which looks up the chat id). */
+export function getTelegramBotToken(): string {
+  return readEnv("Telegram", { TELEGRAM_BOT_TOKEN: telegramBotToken }).TELEGRAM_BOT_TOKEN;
+}
+
+/**
+ * Telegram lead alerts. `null` when neither variable is set (alerts are off); throws
+ * ConfigError when only one is set or a value is malformed.
+ */
+export function getTelegramEnv(): { botToken: string; chatId: string } | null {
+  if (!process.env.TELEGRAM_BOT_TOKEN?.trim() && !process.env.TELEGRAM_CHAT_ID?.trim()) return null;
+  const env = readEnv("Telegram", { TELEGRAM_BOT_TOKEN: telegramBotToken, TELEGRAM_CHAT_ID: telegramChatId });
+  return { botToken: env.TELEGRAM_BOT_TOKEN, chatId: env.TELEGRAM_CHAT_ID };
+}
+
 /** Server-side Trigger.dev key used by Next.js route handlers to enqueue tasks. */
 export function getTriggerEnv() {
   return readEnv("Trigger.dev", { TRIGGER_SECRET_KEY: z.string().regex(/^tr_(dev|stg|prod|prev)_/, "a tr_dev_/tr_prod_ secret key") });

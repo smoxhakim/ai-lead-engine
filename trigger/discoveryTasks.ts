@@ -8,9 +8,13 @@
 // unapproved (CRAIGSLIST_/REDDIT_LIVE_ACCESS_APPROVED), sample-data and unsupported
 // sources are recorded as `skipped` ScraperRuns and never fetched.
 //
+// A newly created lead queues `alerts.notify-lead-telegram` (trigger/alertTasks.ts) when
+// Telegram is configured. Queueing never throws, so alerts cannot fail this pipeline.
+//
 // Later phases (not implemented here): geocodeLead / scoreLead / cross-source fuzzy
 // dedupe (Phase 2), dispatchAlerts + checkSourceHealth (Phase 4), weekly report (Phase 5).
 import { idempotencyKeys, logger, queue, schedules, task } from "@trigger.dev/sdk";
+import { queueLeadTelegramAlert } from "@/lib/alerts/queue";
 import { classifyRawItem } from "@/lib/discovery/classifyRawItem";
 import { planDiscoveryForAllOrgs } from "@/lib/discovery/plan";
 import { runSourceScraper } from "@/lib/discovery/runSource";
@@ -29,6 +33,15 @@ export const classifyRawItemTask = task({
   run: async (payload: { rawItemId: string }) => {
     const result = await classifyRawItem(payload.rawItemId);
     logger.info("classified raw item", { rawItemId: payload.rawItemId, outcome: result.outcome });
+    if (result.outcome === "lead_created") {
+      const alert = await queueLeadTelegramAlert({
+        leadId: result.leadId,
+        summary: result.classification.service_summary || null,
+      });
+      if (!alert.queued && alert.reason !== "not_configured") {
+        logger.warn("Telegram alert not queued", { leadId: result.leadId, reason: alert.reason, detail: alert.detail });
+      }
+    }
     return { outcome: result.outcome };
   },
 });

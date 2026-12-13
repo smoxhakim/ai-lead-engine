@@ -91,6 +91,21 @@ enum DigestType {
   weekly
 }
 
+enum NotificationChannel {
+  slack
+  sms
+  email
+  telegram
+}
+
+/// `pending` (implementation addition) marks a send in progress so concurrent or
+/// retried attempts never announce the same lead twice.
+enum NotificationStatus {
+  pending
+  sent
+  failed
+}
+
 enum LeadStatus {
   new
   reviewed
@@ -122,6 +137,7 @@ model Organization {
   leads             Lead[]
   DuplicateGroup    DuplicateGroup[]
   DigestEmail       DigestEmail[]
+  notifications     Notification[]
 
   @@map("organization")
 }
@@ -302,13 +318,14 @@ model Lead {
   createdAt           DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organization Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  rawItem      RawDiscoveryItem? @relation(fields: [rawItemId], references: [id], onDelete: SetNull)
-  source       SourceConfig      @relation(fields: [sourceId], references: [id], onDelete: Cascade)
-  serviceArea  ServiceArea?      @relation(fields: [serviceAreaId], references: [id], onDelete: SetNull)
-  assignee     User?             @relation("LeadAssignee", fields: [assignedTo], references: [id], onDelete: SetNull)
-  dedupeGroup  DuplicateGroup?   @relation("DuplicateMembers", fields: [dedupeGroupId], references: [id], onDelete: SetNull)
-  canonicalOf  DuplicateGroup?   @relation("CanonicalLead")
+  organization  Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  rawItem       RawDiscoveryItem? @relation(fields: [rawItemId], references: [id], onDelete: SetNull)
+  source        SourceConfig      @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  serviceArea   ServiceArea?      @relation(fields: [serviceAreaId], references: [id], onDelete: SetNull)
+  assignee      User?             @relation("LeadAssignee", fields: [assignedTo], references: [id], onDelete: SetNull)
+  dedupeGroup   DuplicateGroup?   @relation("DuplicateMembers", fields: [dedupeGroupId], references: [id], onDelete: SetNull)
+  canonicalOf   DuplicateGroup?   @relation("CanonicalLead")
+  notifications Notification[]
 
   /// Exact-duplicate guard: one lead per source URL per org.
   @@unique([orgId, sourceUrl])
@@ -347,4 +364,31 @@ model DigestEmail {
 
   @@index([orgId, recipient, sentAt])
   @@map("digest_email")
+}
+
+/// One alert about one lead on one channel (ARCHITECTURE.md > Alerts & reporting).
+/// Built early for the approved Telegram per-lead alert (2026-12-13); `rule_id`
+/// arrives with AlertRule in Phase 4.
+model Notification {
+  id                String              @id @default(uuid()) @db.Uuid
+  orgId             String              @map("org_id") @db.Uuid
+  leadId            String              @map("lead_id") @db.Uuid
+  channel           NotificationChannel
+  status            NotificationStatus  @default(pending)
+  /// Number of send attempts; also used as an optimistic-lock version when claiming.
+  attempts          Int                 @default(0)
+  /// Message id returned by the channel (e.g. Telegram message_id).
+  externalMessageId String?             @map("external_message_id")
+  sentAt            DateTime?           @map("sent_at") @db.Timestamptz(3)
+  errorMessage      String?             @map("error_message")
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  lead         Lead         @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  /// A lead is announced at most once per channel.
+  @@unique([leadId, channel])
+  @@index([orgId, createdAt])
+  @@map("notification")
 }
