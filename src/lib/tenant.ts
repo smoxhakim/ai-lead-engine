@@ -32,6 +32,7 @@ const ORG_SCOPE_FIELD: Record<string, "orgId" | "id"> = {
   Lead: "orgId",
   DuplicateGroup: "orgId",
   DigestEmail: "orgId",
+  Notification: "orgId",
 };
 
 const UNIQUE_WHERE_OPS = new Set(["findUnique", "findUniqueOrThrow", "update", "delete", "upsert"]);

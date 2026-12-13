@@ -27,6 +27,7 @@ The finished product continuously scans a configured set of public sources (loca
 6. Dashboard (list view) to browse leads, filter by status/category, and mark status (new, contacted, won, lost, not relevant).
 7. Manual "run discovery now" trigger plus a daily scheduled job (cron) that runs discovery automatically.
 8. Simple email digest sent once a day with new leads found.
+9. Telegram alert for each new lead that passes the AI filter — one message per lead with a short summary, the AI confidence score, the source, and a link to the original post — sent to one configured Telegram chat via the official Telegram Bot API. *(Approved scope addition, 2026-12-13: Telegram is an approved alert channel.)*
 
 ### Phase 2: Multi-Source Expansion & Geographic Matching
 **Goal:** Widen the net and make sure leads are actually inside the service area before anyone sees them.
@@ -54,7 +55,7 @@ The finished product continuously scans a configured set of public sources (loca
 **Goal:** Remove the human from the discovery loop entirely — the system watches and alerts, the team just responds.
 
 1. Fully automated, scheduled discovery runs across all configured sources (configurable frequency, e.g., every 2 hours).
-2. Real-time/near-real-time alerting for high-score leads (Slack and/or SMS/email) instead of waiting for the daily digest.
+2. Real-time/near-real-time alerting for high-score leads (Slack, Telegram, and/or SMS/email) instead of waiting for the daily digest. Telegram per-lead alerts already exist from Phase 1 (item 9); this phase adds rules, thresholds and the other channels.
 3. Configurable alert rules (e.g., "alert immediately if score > 80 and in-area," "daily digest only for scores 40-80").
 4. Auto-assignment rules (round robin or by territory) when multiple team members are active.
 5. Source health monitoring: detect when a scraper breaks (site layout change, API change) and alert the admin instead of silently returning zero leads.

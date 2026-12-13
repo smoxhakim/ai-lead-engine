@@ -25,6 +25,12 @@
 - [x] Daily email digest (Resend)
   - Trigger.dev scheduled `digest.daily` (12:00 UTC) + `POST /api/digests/send-now` (admin) + `GET /api/digests`; per-member digest of new canonical leads since their last digest, HTML-escaped, SAMPLE leads labeled, once per 20h guard, recorded in `DigestEmail`. Verified with sample data and a stubbed sender; Resend request format checked against a stubbed HTTP response.
   - No live email sent yet — needs `RESEND_API_KEY` + a verified `RESEND_FROM_EMAIL` domain.
+- [x] Telegram alert per new lead (Telegram Bot API) — *approved scope addition, 2026-12-13*
+  - One message per new canonical lead that passes the AI filter: summary, AI confidence score, source, link to the post. Reads `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`; never logs or commits them.
+  - Skips leads already notified (`Notification` table, unique per lead + channel); a Telegram outage never fails the discovery/classification run.
+  - Does not change source access: Craigslist and Reddit stay switched off.
+  - Trigger.dev task `alerts.notify-lead-telegram` (queued by `discovery.classify-raw-item` when a lead is created; retries with backoff). Setup helpers: `npm run telegram:chats`, `npm run telegram:test`.
+  - Verified with the Telegram API mocked (message content, escaping, once-per-lead under retries and races, outage recovery, token redaction, org scoping, classification unaffected when alerts fail). No live Telegram message sent yet — needs `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`.
 
 ## Phase 2: Multi-Source Expansion & Geographic Matching
 - [ ] Facebook Groups + Nextdoor scrapers (Playwright)
@@ -46,7 +52,7 @@
 
 ## Phase 4: Automated Discovery & Notifications
 - [ ] Fully scheduled per-source cron frequency
-- [ ] Alert rule engine + Slack/SMS/email dispatch
+- [ ] Alert rule engine + Slack/SMS/email/Telegram dispatch (Telegram per-lead alerts exist from Phase 1)
 - [ ] Alert rule config UI
 - [ ] Auto-assignment (round robin/territory)
 - [ ] Source health monitor + admin alerts

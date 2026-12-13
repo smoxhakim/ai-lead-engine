@@ -19,7 +19,9 @@
     "db:deploy": "prisma migrate deploy",
     "db:seed": "prisma db seed",
     "trigger:dev": "trigger.dev dev",
-    "sample:load": "tsx --env-file=.env scripts/load-sample-data.ts"
+    "sample:load": "tsx --env-file=.env scripts/load-sample-data.ts",
+    "telegram:chats": "tsx --env-file=.env scripts/telegram.ts chats",
+    "telegram:test": "tsx --env-file=.env scripts/telegram.ts test"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
